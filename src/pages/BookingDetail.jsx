@@ -103,7 +103,7 @@ export default function BookingDetail() {
           `
           *,
           customers ( id, name, mobile, email ),
-          projects ( id, name, is_jv, incentive_amount_per_plot, guideline_value_sqft, unit_of_measure ),
+          projects ( id, name, is_jv, incentive_amount_per_plot, guideline_value_sqft, unit_of_measure, cancellation_charge_amount ),
           plots ( id, plot_number, block, area_sqft ),
           assigned_executive:employees!assigned_executive_id ( id, name, role ),
           discount_approver:employees!discount_approved_by ( id, name ),
@@ -518,7 +518,9 @@ export default function BookingDetail() {
     // Init cancellation fields
     setCancellationDate(new Date().toISOString().slice(0, 10));
     setCancellationReason('customer_request');
-    setForfeitureAmount(0);
+    // Auto-fill forfeiture from project's default cancellation charge (still editable)
+    const defaultCharge = booking?.projects?.cancellation_charge_amount;
+    setForfeitureAmount(defaultCharge ? Number(defaultCharge) : 0);
     setCancellationNotes('');
     setShowStatusModal(true);
   };

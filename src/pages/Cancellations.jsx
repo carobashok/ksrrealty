@@ -36,7 +36,7 @@ export default function Cancellations() {
           forfeiture_amount, refund_due, cancellation_notes, status,
           total_consideration, company_share_amt, customer_id,
           customers ( name, mobile ),
-          projects ( name ),
+          projects ( name, cancellation_charge_amount ),
           plots ( plot_number, block ),
           employees!cancelled_by ( name )
         `)
@@ -548,10 +548,15 @@ function RefundModal({ cancellation, refundedSoFar, allBookings, onClose, onSucc
 
 function SettleHoldModal({ cancellation, holdRow, onClose, onSuccess }) {
   const heldAmount = Number(holdRow.amount) || 0;
+  // Pre-fill charges from project's configured cancellation charge (capped to held amount)
+  const defaultCharge = Math.min(
+    Number(cancellation.projects?.cancellation_charge_amount) || 0,
+    heldAmount
+  );
   const [form, setForm] = useState({
     settle_date: new Date().toISOString().slice(0, 10),
-    refund_amount: heldAmount,   // amount paid back to customer
-    charges_amount: 0,           // amount kept as cancellation charges
+    refund_amount: heldAmount - defaultCharge,  // amount paid back to customer
+    charges_amount: defaultCharge,              // amount kept as cancellation charges
     reference_no: '',
     notes: '',
   });
@@ -725,7 +730,9 @@ function SettleHoldModal({ cancellation, holdRow, onClose, onSuccess }) {
               max={heldAmount}
               className="w-full mt-1 px-3 py-2 border border-slate-300 rounded-lg text-sm focus:outline-none focus:ring-2 focus:ring-red-500/30"
             />
-            <p className="text-xs text-slate-400 mt-0.5">Amount retained by KSR as cancellation charges</p>
+            <p className="text-xs text-slate-400 mt-0.5">Amount retained by KSR as cancellation charges
+              {defaultCharge > 0 && <span className="text-amber-600"> · Pre-filled from project default</span>}
+            </p>
           </div>
 
           {/* Balance check */}

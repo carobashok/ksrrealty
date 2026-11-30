@@ -74,6 +74,7 @@ function NewProjectModal({ onClose }) {
     sale_rate_per_cent:'', sale_rate_per_sqft:'',
     landowner_rate_per_cent:'', landowner_rate_per_sqft:'',
     total_plots:'', is_jv:false,
+    cancellation_charge_type:'none', cancellation_charge_amount:'',
   })
   const [landowners, setLandowners] = useState([{ name:'', share_pct:'', account_no:'', ifsc_code:'', bank_name:'' }])
 
@@ -137,6 +138,9 @@ function NewProjectModal({ onClose }) {
         total_plots: form.total_plots ? parseInt(form.total_plots) : null,
         is_jv: form.is_jv,
         status: 'on_hold', // new projects start on hold until verified, then made active
+        cancellation_charge_type: form.cancellation_charge_type === 'none' ? null : form.cancellation_charge_type,
+        cancellation_charge_amount: (form.cancellation_charge_type === 'fixed_amount' && form.cancellation_charge_amount)
+          ? parseFloat(form.cancellation_charge_amount) : null,
       }).select().single()
       if (error) throw error
 
@@ -294,6 +298,29 @@ function NewProjectModal({ onClose }) {
             </div>
           </>
         )}
+
+        {/* Cancellation Charges */}
+        <div style={S.section}><div style={S.secLbl}>Cancellation Charges</div></div>
+        <div style={S.row2}>
+          <div>
+            <label style={S.label}>Charge Type</label>
+            <select style={S.select} value={form.cancellation_charge_type}
+              onChange={e => set('cancellation_charge_type', e.target.value)}>
+              <option value="none">None / Not set</option>
+              <option value="fixed_amount">Fixed Amount</option>
+            </select>
+          </div>
+          {form.cancellation_charge_type === 'fixed_amount' && (
+            <div>
+              <label style={S.label}>Charge Amount (₹)</label>
+              <input style={S.input} type="number" min="0"
+                value={form.cancellation_charge_amount}
+                onChange={e => set('cancellation_charge_amount', e.target.value)}
+                placeholder="e.g. 25000" />
+            </div>
+          )}
+        </div>
+        <p style={S.hint}>This will auto-fill the forfeiture field when a booking in this project is cancelled (still editable per booking).</p>
 
         <button style={S.savBtn} onClick={()=>save.mutate()} disabled={save.isPending}>
           {save.isPending ? 'Saving…' : 'Create Project'}

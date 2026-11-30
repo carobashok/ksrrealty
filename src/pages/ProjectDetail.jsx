@@ -791,6 +791,87 @@ function PLCSection({ proj, projectId, qc }) {
   )
 }
 
+// ── Cancellation Charges Section ──────────────────────────────────────────
+function CancellationChargesSection({ proj, projectId, qc }) {
+  const [editing, setEditing] = useState(false)
+  const [form, setForm] = useState({
+    cancellation_charge_type: proj.cancellation_charge_type || 'none',
+    cancellation_charge_amount: proj.cancellation_charge_amount || '',
+  })
+
+  const save = useMutation({
+    mutationFn: async () => {
+      const { error } = await supabase.from('projects').update({
+        cancellation_charge_type: form.cancellation_charge_type === 'none' ? null : form.cancellation_charge_type,
+        cancellation_charge_amount: (form.cancellation_charge_type === 'fixed_amount' && form.cancellation_charge_amount)
+          ? parseFloat(form.cancellation_charge_amount)
+          : null,
+      }).eq('id', projectId)
+      if (error) throw error
+    },
+    onSuccess: () => {
+      toast.success('Cancellation charges updated')
+      qc.invalidateQueries(['project', projectId])
+      setEditing(false)
+    },
+    onError: (e) => toast.error(e.message),
+  })
+
+  const chargeType = proj.cancellation_charge_type
+  const chargeAmt  = proj.cancellation_charge_amount
+
+  return (
+    <Section title="Cancellation Charges"
+      action={!editing
+        ? <EditBtn onClick={() => {
+            setForm({
+              cancellation_charge_type: proj.cancellation_charge_type || 'none',
+              cancellation_charge_amount: proj.cancellation_charge_amount || '',
+            })
+            setEditing(true)
+          }} />
+        : <SaveCancel onSave={() => save.mutate()} onCancel={() => setEditing(false)} saving={save.isPending} />
+      }>
+      {!editing ? (
+        <>
+          <Row label="Charge Type" value={chargeType === 'fixed_amount' ? 'Fixed Amount' : 'None / Not set'} />
+          {chargeType === 'fixed_amount' && (
+            <Row label="Cancellation Charge" value={fmt(chargeAmt)} />
+          )}
+          {!chargeType || chargeType === 'none' ? (
+            <p style={{fontSize:'12px',color:'#94a3b8',margin:'8px 0 0'}}>
+              No default cancellation charge configured. When a booking is cancelled, the forfeiture amount will need to be entered manually.
+            </p>
+          ) : null}
+        </>
+      ) : (
+        <div style={{display:'flex',flexDirection:'column',gap:'10px'}}>
+          <div style={{display:'flex',alignItems:'center',gap:'12px'}}>
+            <div style={lbl}>Charge Type</div>
+            <select style={sel} value={form.cancellation_charge_type}
+              onChange={e => setForm(f => ({ ...f, cancellation_charge_type: e.target.value, cancellation_charge_amount: '' }))}>
+              <option value="none">None / Not set</option>
+              <option value="fixed_amount">Fixed Amount</option>
+            </select>
+          </div>
+          {form.cancellation_charge_type === 'fixed_amount' && (
+            <div style={{display:'flex',alignItems:'center',gap:'12px'}}>
+              <div style={lbl}>Charge Amount (₹)</div>
+              <input style={inp} type="number" min="0"
+                value={form.cancellation_charge_amount}
+                onChange={e => setForm(f => ({ ...f, cancellation_charge_amount: e.target.value }))}
+                placeholder="e.g. 25000" />
+            </div>
+          )}
+          <p style={{fontSize:'11px',color:'#94a3b8',margin:0}}>
+            This amount will be auto-filled as the forfeiture when a booking in this project is cancelled. It can still be edited per booking at cancellation time.
+          </p>
+        </div>
+      )}
+    </Section>
+  )
+}
+
 // ── Plots Section ──────────────────────────────────────────────────────────
 function PlotsSection({ proj, projectId }) {
   const [adding, setAdding] = useState(false)
@@ -1417,6 +1498,7 @@ export default function ProjectDetail() {
 
       <DetailsSection proj={proj} projectId={projectId} qc={qc} />
       <RatesSection   proj={proj} projectId={projectId} qc={qc} />
+      <CancellationChargesSection proj={proj} projectId={projectId} qc={qc} />
       <AssignedEmployeesSection projectId={projectId} qc={qc} />
       <AssignedChannelPartnersSection projectId={projectId} qc={qc} />
       <DocumentsPanelCollapsible projectId={projectId} />
