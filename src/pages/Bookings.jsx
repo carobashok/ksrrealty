@@ -46,6 +46,7 @@ export default function Bookings() {
           booking_date,
           created_at,
           total_consideration,
+          discount_amount,
           status,
           customers ( name, mobile ),
           projects ( name ),
@@ -134,8 +135,9 @@ export default function Bookings() {
       b.plots?.plot_number?.toLowerCase().includes(q) ||
       b.projects?.name?.toLowerCase().includes(q);
     if (showPendingOnly) {
-      const pending = Math.round((b.total_consideration || 0) - (paidTotals[b.id] || 0));
-      if (pending <= 0) return false;
+      const grossTotal = (b.total_consideration || 0) + (Number(b.discount_amount) || 0);
+      const effectivePaid = (paidTotals[b.id] || 0) + (Number(b.discount_amount) || 0);
+      if (Math.round(grossTotal - effectivePaid) <= 0) return false;
     }
     return matchesStatus && matchesSearch;
   });
@@ -282,12 +284,22 @@ export default function Bookings() {
                     ) : null}
                   </td>
                   <td className="px-4 py-3 text-right text-slate-700">
-                    {inr(b.total_consideration)}
+                    <div className="flex items-center justify-end gap-1.5">
+                      {inr((b.total_consideration || 0) + (b.discount_amount || 0))}
+                      {Number(b.discount_amount) > 0 && (
+                        <span
+                          title={`Waive-off: ${inr(b.discount_amount)}`}
+                          className="inline-flex items-center justify-center w-4 h-4 rounded-full bg-amber-100 text-amber-700 text-[9px] font-bold border border-amber-300 cursor-default"
+                        >W</span>
+                      )}
+                    </div>
                   </td>
                   <td className="px-4 py-3 text-right text-slate-700">{inr(paidTotals[b.id])}</td>
                   <td className="px-4 py-3 text-right">
                     {(() => {
-                      const pending = Math.round((b.total_consideration || 0) - (paidTotals[b.id] || 0));
+                      const grossTotal = (b.total_consideration || 0) + (Number(b.discount_amount) || 0);
+                      const effectivePaid = (paidTotals[b.id] || 0) + (Number(b.discount_amount) || 0);
+                      const pending = Math.round(grossTotal - effectivePaid);
                       if (b.status === 'cancelled') return <span className="text-slate-400">—</span>;
                       if (pending <= 0) return <span className="text-green-600 font-medium">Paid</span>;
                       return <span className="text-red-600 font-medium">{inr(pending)}</span>;

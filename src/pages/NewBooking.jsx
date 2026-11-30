@@ -52,6 +52,8 @@ export default function NewBooking() {
   const [source, setSource] = useState('direct');
   const [channelPartnerId, setChannelPartnerId] = useState('');
   const [assignedExecutiveId, setAssignedExecutiveId] = useState('');
+  const [leadSource, setLeadSource] = useState('');
+  const [leadSourceDetail, setLeadSourceDetail] = useState('');
 
 
   const [tokenAdvance, setTokenAdvance] = useState('');
@@ -398,6 +400,8 @@ export default function NewBooking() {
         source,
         channel_partner_id: channelPartnerId || null,
         assigned_executive_id: assignedExecutiveId || null,
+        lead_source: leadSource || null,
+        lead_source_detail: leadSourceDetail.trim() || null,
         agreed_rate_sqft: effectiveRate,
         land_cost: calc.landCost,
         reg_charge_amount: calc.regChargeAmount,
@@ -927,6 +931,36 @@ export default function NewBooking() {
               <option value="channel_partner">Channel Partner</option>
             </select>
           </Field>
+          <Field label="Lead Source">
+            <select value={leadSource} onChange={(e) => { setLeadSource(e.target.value); setLeadSourceDetail(''); }} className="input">
+              <option value="">Select...</option>
+              <option value="meta">Meta</option>
+              <option value="campaign">Campaign</option>
+              <option value="walk_in">Walk-in</option>
+              <option value="reference">Reference</option>
+              <option value="website">Website</option>
+              <option value="other">Other</option>
+            </select>
+          </Field>
+          <Field label="Lead Remarks">
+            <input
+              type="text"
+              value={leadSourceDetail}
+              onChange={(e) => setLeadSourceDetail(e.target.value)}
+              placeholder={
+                leadSource === 'meta'      ? 'e.g. Ad campaign name, post link...' :
+                leadSource === 'campaign'  ? 'Campaign name / ID...' :
+                leadSource === 'reference' ? 'Referred by (name, contact)...' :
+                leadSource === 'walk_in'   ? 'e.g. Site visit, exhibition...' :
+                leadSource === 'website'   ? 'e.g. Enquiry form, landing page...' :
+                leadSource === 'other'     ? 'Additional details...' :
+                'Remarks...'
+              }
+              className="input"
+            />
+          </Field>
+        </div>
+        <div className="grid grid-cols-3 gap-4 mt-2">
           {source === 'channel_partner' && (
             <Field label="Channel Partner">
               <select

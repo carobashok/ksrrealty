@@ -47,6 +47,10 @@ export default function BookingDetail() {
   const [showMultiModal, setShowMultiModal] = useState(false);
   const [editDeposit, setEditDeposit] = useState(null); // { id, date, notes }
 
+  // Lead source edit state
+  const [showLeadSourceEdit, setShowLeadSourceEdit] = useState(false);
+  const [leadSourceForm, setLeadSourceForm] = useState({ lead_source: '', lead_source_detail: '' });
+
   // Incentive split state
   const [incentiveRows, setIncentiveRows] = useState([{ employee_id: '', amount: '' }]);
   const [incentivePool, setIncentivePool] = useState('');
@@ -102,6 +106,7 @@ export default function BookingDetail() {
           projects ( id, name, is_jv, incentive_amount_per_plot, guideline_value_sqft, unit_of_measure ),
           plots ( id, plot_number, block, area_sqft ),
           assigned_executive:employees!assigned_executive_id ( id, name, role ),
+          discount_approver:employees!discount_approved_by ( id, name ),
           channel_partners ( id, name, partner_code )
         `
         )
@@ -597,6 +602,26 @@ export default function BookingDetail() {
     onError: (err) => toast.error(err.message || 'Failed to save construction details'),
   });
 
+  const saveLeadSourceMutation = useMutation({
+    mutationFn: async () => {
+      const { error } = await supabase
+        .schema('ksr')
+        .from('bookings')
+        .update({
+          lead_source: leadSourceForm.lead_source || null,
+          lead_source_detail: leadSourceForm.lead_source_detail.trim() || null,
+        })
+        .eq('id', bookingId);
+      if (error) throw error;
+    },
+    onSuccess: () => {
+      toast.success('Lead source updated');
+      queryClient.invalidateQueries({ queryKey: ['booking-detail', bookingId] });
+      setShowLeadSourceEdit(false);
+    },
+    onError: (err) => toast.error(err.message || 'Failed to update lead source'),
+  });
+
   const inr = (n) =>
     new Intl.NumberFormat('en-IN', {
       style: 'currency',
@@ -609,11 +634,25 @@ export default function BookingDetail() {
 
   const isJv = booking.projects?.is_jv;
 
+  // Synthetic waive-off row — shown in ledger when a discount was applied at booking time
+  const waiveOffRow = Number(booking.discount_amount) > 0 ? [{
+    id:           'waiveoff-' + booking.id,
+    payment_date: booking.booking_date,
+    amount:       Number(booking.discount_amount),
+    mode:         'write_off',
+    reference_no: null,
+    notes:        booking.discount_approver?.name ? `Approved by: ${booking.discount_approver.name}` : 'Discount at booking',
+    payment_type: 'company_share',
+    paid_by:      'plot_purchaser',
+    _isWaiveOff:  true,
+  }] : [];
+
   // Merge regular + split payments into unified ledger, sorted by date
   const allPayments = [
     ...payments,
     ...splitLedgerRows,
     ...depositLedgerRows,
+    ...waiveOffRow,
   ].sort((a, b) => new Date(b.payment_date) - new Date(a.payment_date));
 
   // Company share ledger — includes split payments
@@ -622,6 +661,7 @@ export default function BookingDetail() {
     .reduce((sum, p) => sum + Number(p.amount), 0)
     + splitLedgerRows.filter(p => p.payment_type === 'company_share').reduce((sum, p) => sum + Number(p.amount), 0)
     + depositLedgerRows.reduce((sum, p) => sum + Number(p.amount), 0);
+  // company_share_amt is already net of discount (stored after waive-off deduction)
   const companyDue = (Number(booking.company_share_amt) || 0) + (Number(booking.construction_amount) || 0);
   const companyBalance = companyDue - companyPaid;
 
@@ -688,6 +728,84 @@ export default function BookingDetail() {
                 {booking.channel_partners.partner_code ? ` (${booking.channel_partners.partner_code})` : ''}
               </p>
             )}
+            <p className="text-sm text-slate-500 mt-1 flex items-center gap-2">
+              <span>
+                Lead Source:{' '}
+                <span className="font-medium text-slate-700 capitalize">
+                  {booking.lead_source
+                    ? booking.lead_source.replace(/_/g, ' ')
+                    : '—'}
+                  {booking.lead_source_detail ? ` · ${booking.lead_source_detail}` : ''}
+                </span>
+              </span>
+              <button
+                onClick={() => {
+                  setLeadSourceForm({
+                    lead_source: booking.lead_source || '',
+                    lead_source_detail: booking.lead_source_detail || '',
+                  });
+                  setShowLeadSourceEdit(s => !s);
+                }}
+                className="text-xs text-[#0a1f44] hover:underline"
+              >
+                {showLeadSourceEdit ? 'Cancel' : 'Edit'}
+              </button>
+            </p>
+            {showLeadSourceEdit && (
+              <div className="mt-3 p-3 bg-slate-50 rounded-lg border border-slate-200 space-y-2">
+                <div className="grid grid-cols-2 gap-3">
+                  <div>
+                    <label className="text-xs font-medium text-slate-500">Lead Source</label>
+                    <select
+                      value={leadSourceForm.lead_source}
+                      onChange={e => setLeadSourceForm(f => ({ ...f, lead_source: e.target.value, lead_source_detail: '' }))}
+                      className="w-full mt-1 px-3 py-1.5 border border-slate-300 rounded-lg text-sm focus:outline-none focus:ring-2 focus:ring-[#0a1f44]/30"
+                    >
+                      <option value="">— None —</option>
+                      <option value="meta">Meta</option>
+                      <option value="campaign">Campaign</option>
+                      <option value="walk_in">Walk-in</option>
+                      <option value="reference">Reference</option>
+                      <option value="website">Website</option>
+                      <option value="other">Other</option>
+                    </select>
+                  </div>
+                  <div>
+                    <label className="text-xs font-medium text-slate-500">Lead Remarks</label>
+                    <input
+                      type="text"
+                      value={leadSourceForm.lead_source_detail}
+                      onChange={e => setLeadSourceForm(f => ({ ...f, lead_source_detail: e.target.value }))}
+                      placeholder={
+                        leadSourceForm.lead_source === 'meta'      ? 'Ad campaign name, post link...' :
+                        leadSourceForm.lead_source === 'campaign'  ? 'Campaign name / ID...' :
+                        leadSourceForm.lead_source === 'reference' ? 'Referred by (name, contact)...' :
+                        leadSourceForm.lead_source === 'walk_in'   ? 'Site visit, exhibition...' :
+                        leadSourceForm.lead_source === 'website'   ? 'Enquiry form, landing page...' :
+                        leadSourceForm.lead_source === 'other'     ? 'Additional details...' :
+                        'Remarks...'
+                      }
+                      className="w-full mt-1 px-3 py-1.5 border border-slate-300 rounded-lg text-sm focus:outline-none focus:ring-2 focus:ring-[#0a1f44]/30"
+                    />
+                  </div>
+                </div>
+                <div className="flex justify-end gap-2">
+                  <button
+                    onClick={() => setShowLeadSourceEdit(false)}
+                    className="px-3 py-1.5 text-sm text-slate-600 hover:bg-slate-100 rounded-lg"
+                  >
+                    Cancel
+                  </button>
+                  <button
+                    onClick={() => saveLeadSourceMutation.mutate()}
+                    disabled={saveLeadSourceMutation.isPending}
+                    className="px-3 py-1.5 text-sm bg-[#0a1f44] text-white rounded-lg hover:bg-[#122a5c] disabled:opacity-50"
+                  >
+                    {saveLeadSourceMutation.isPending ? 'Saving...' : 'Save'}
+                  </button>
+                </div>
+              </div>
+            )}
           </div>
           <div className="relative">
             <button
@@ -725,8 +843,20 @@ export default function BookingDetail() {
 
         <div className="grid grid-cols-3 gap-4 mt-4 pt-4 border-t border-slate-100 text-sm">
           <div>
-            <div className="text-slate-400 text-xs">Land Cost</div>
-            <div className="font-medium text-slate-700">{inr(booking.land_cost)}</div>
+            <div className="text-slate-400 text-xs">Land Cost (Gross)</div>
+            <div className="font-medium text-slate-700">
+              {inr((Number(booking.land_cost) || 0) + (Number(booking.discount_amount) || 0))}
+            </div>
+            {Number(booking.discount_amount) > 0 && (
+              <div className="text-xs text-amber-700 mt-0.5">
+                Waive-off: −{inr(booking.discount_amount)}
+              </div>
+            )}
+            {Number(booking.discount_amount) > 0 && (
+              <div className="text-xs text-slate-500 mt-0.5">
+                Net: {inr(booking.land_cost)}
+              </div>
+            )}
           </div>
           <div>
             <div className="text-slate-400 text-xs">Reg Charge</div>
@@ -1398,13 +1528,19 @@ export default function BookingDetail() {
                       )}
                       {p.notes ? <span className="text-slate-400"> · {p.notes}</span> : ''}
                     </td>
-                    <td className="py-2 text-slate-600">{modeLabel(p.mode) || '—'}</td>
+                    <td className="py-2 text-slate-600">
+                      {p.mode === 'write_off'
+                        ? <span className="px-1.5 py-0.5 rounded text-xs bg-amber-50 text-amber-700 border border-amber-200">Waive-off</span>
+                        : modeLabel(p.mode) || '—'
+                      }
+                    </td>
                     <td className="py-2 text-slate-600">{p.reference_no || '—'}</td>
                     <td className="py-2 text-right font-medium text-slate-800">
                       {inr(p.amount)}
                     </td>
                     <td className="py-2 text-right whitespace-nowrap">
-                      {/* Receipt: for split rows navigate to parent payment */}
+                      {/* No actions for synthetic waive-off row */}
+                      {!p._isWaiveOff && (
                       <button
                         onClick={() => p._isMultiPlot
                           ? navigate(`/bookings/${bookingId}/payments/${p._paymentId}/receipt`)
@@ -1415,6 +1551,7 @@ export default function BookingDetail() {
                       >
                         <Receipt size={14} />
                       </button>
+                      )}
                       {/* Edit/Delete only for regular payments, not split rows */}
                       {p._isDeposit && (
                       <button
@@ -1425,7 +1562,7 @@ export default function BookingDetail() {
                         <Pencil size={14} />
                       </button>
                       )}
-                      {!p._isMultiPlot && !p._isDeposit && (
+                      {!p._isMultiPlot && !p._isDeposit && !p._isWaiveOff && (
                       <button
                         onClick={() => openEditPayment(p)}
                         className="p-1 text-slate-400 hover:text-[#0a1f44] hover:bg-slate-100 rounded ml-1"
@@ -1433,7 +1570,7 @@ export default function BookingDetail() {
                         <Pencil size={14} />
                       </button>
                       )}
-                      {!p._isMultiPlot && !p._isDeposit && (
+                      {!p._isMultiPlot && !p._isDeposit && !p._isWaiveOff && (
                       <button
                         onClick={() => setDeleteTarget(p)}
                         className="p-1 text-slate-400 hover:text-red-600 hover:bg-red-50 rounded ml-1"
