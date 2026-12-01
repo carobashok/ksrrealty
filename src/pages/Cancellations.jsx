@@ -310,7 +310,7 @@ export default function Cancellations() {
         <RefundModal
           cancellation={selectedCancellation}
           refundedSoFar={refundedTotals[selectedBookingId] || 0}
-          allBookings={cancellations}
+          paidTotal={paidTotals[selectedBookingId] || 0}
           onClose={() => { setShowRefundModal(false); setSelectedBookingId(null); }}
           onSuccess={() => {
             handleSuccess();
@@ -341,7 +341,7 @@ export default function Cancellations() {
 
 // ─── Refund Modal (unchanged logic) ──────────────────────────────────────────
 
-function RefundModal({ cancellation, refundedSoFar, allBookings, onClose, onSuccess }) {
+function RefundModal({ cancellation, refundedSoFar, paidTotal, onClose, onSuccess }) {
   const outstanding = (cancellation.refund_due || 0) - refundedSoFar;
   const [form, setForm] = useState({
     refund_date: new Date().toISOString().slice(0, 10),
@@ -351,7 +351,24 @@ function RefundModal({ cancellation, refundedSoFar, allBookings, onClose, onSucc
     reference_no: '',
     notes: '',
   });
+  const [forfeitureAmount, setForfeitureAmount] = useState(
+    Number(cancellation.forfeiture_amount) || 0
+  );
   const [saving, setSaving] = useState(false);
+
+  // Recalculate what refund_due would be after forfeiture change
+  const totalPaid = paidTotal || 0;
+  const newRefundDue = Math.max(0, totalPaid - forfeitureAmount);
+  const newOutstanding = Math.max(0, newRefundDue - refundedSoFar);
+  const forfeitureChanged = forfeitureAmount !== (Number(cancellation.forfeiture_amount) || 0);
+
+  const handleForfeitureChange = (val) => {
+    const f = Math.max(0, Number(val) || 0);
+    setForfeitureAmount(f);
+    const updatedRefundDue = Math.max(0, totalPaid - f);
+    const updatedOutstanding = Math.max(0, updatedRefundDue - refundedSoFar);
+    setForm(fm => ({ ...fm, amount: updatedOutstanding }));
+  };
 
   // Fetch other bookings for this customer to adjust against
   const { data: customerBookings = [] } = useQuery({
@@ -374,16 +391,29 @@ function RefundModal({ cancellation, refundedSoFar, allBookings, onClose, onSucc
       toast.error('Enter a valid refund amount');
       return;
     }
-    if (Number(form.amount) > outstanding) {
-      toast.error(`Amount cannot exceed outstanding refund of ${inr(outstanding)}`);
-      return;
-    }
     if (form.refund_type === 'adjusted_to_booking' && !form.adjusted_to_booking_id) {
       toast.error('Select the booking to adjust against');
       return;
     }
+    if (forfeitureAmount < 0) {
+      toast.error('Forfeiture amount cannot be negative');
+      return;
+    }
     setSaving(true);
     try {
+      // 0. Update forfeiture + refund_due on booking if forfeiture changed
+      if (forfeitureChanged) {
+        const { error: fErr } = await supabase
+          .schema('ksr')
+          .from('bookings')
+          .update({
+            forfeiture_amount: forfeitureAmount,
+            refund_due: newRefundDue,
+          })
+          .eq('id', cancellation.id);
+        if (fErr) throw fErr;
+      }
+
       // 1. Record in cancellation_refunds
       const { error: refundErr } = await supabase
         .schema('ksr')
@@ -453,6 +483,14 @@ function RefundModal({ cancellation, refundedSoFar, allBookings, onClose, onSucc
           {/* Summary */}
           <div className="bg-slate-50 rounded-lg p-3 text-sm space-y-1">
             <div className="flex justify-between">
+              <span className="text-slate-500">Total Paid</span>
+              <span className="font-medium">{inr(totalPaid)}</span>
+            </div>
+            <div className="flex justify-between">
+              <span className="text-slate-500">Forfeiture (current)</span>
+              <span className="text-red-600">{inr(cancellation.forfeiture_amount)}</span>
+            </div>
+            <div className="flex justify-between">
               <span className="text-slate-500">Refund Due</span>
               <span className="font-medium">{inr(cancellation.refund_due)}</span>
             </div>
@@ -462,8 +500,28 @@ function RefundModal({ cancellation, refundedSoFar, allBookings, onClose, onSucc
             </div>
             <div className="flex justify-between border-t border-slate-200 pt-1 mt-1">
               <span className="text-slate-700 font-medium">Outstanding</span>
-              <span className="font-semibold text-amber-700">{inr(outstanding)}</span>
+              <span className="font-semibold text-amber-700">{inr(newOutstanding)}</span>
             </div>
+          </div>
+
+          {/* Forfeiture adjustment */}
+          <div>
+            <label className="text-xs font-medium text-slate-500">Forfeiture / Cancellation Charges (₹)</label>
+            <input
+              type="number"
+              min="0"
+              value={forfeitureAmount}
+              onChange={e => handleForfeitureChange(e.target.value)}
+              className="w-full mt-1 px-3 py-2 border border-slate-300 rounded-lg text-sm focus:outline-none focus:ring-2 focus:ring-red-500/30"
+            />
+            {forfeitureChanged && (
+              <p className="text-xs text-amber-700 mt-0.5 font-medium">
+                ⚠ Refund Due will update to {inr(newRefundDue)} (Total Paid − New Forfeiture)
+              </p>
+            )}
+            {!forfeitureChanged && (
+              <p className="text-xs text-slate-400 mt-0.5">Edit to adjust the forfeiture; Refund Due recalculates automatically</p>
+            )}
           </div>
 
           <div>
